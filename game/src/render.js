@@ -1,7 +1,7 @@
 // render.js — everything the eye sees: the Vale, its creatures, the fire
 // light, the weather, and the HUD in the same hand-drawn ember style.
 // One job: draw a game state. It never changes the state.
-import { VIEW_W, VIEW_H, PALETTE, ITEM_DEFS, RECIPES } from './config.js';
+import { VIEW_W, VIEW_H, PALETTE, ITEM_DEFS, RECIPES, CAMPFIRE_LIGHT_RADIUS, TORCH_LIGHT_RADIUS } from './config.js';
 import { daylight, isNight, clockLabel, timeOfDay } from './world.js';
 import { INVENTORY_ORDER } from './crafting.js';
 import { cameraOffset } from './input.js';
@@ -111,6 +111,8 @@ export function drawWorld(ctx, game, camera, t) {
   for (const w of game.wolves) drawWolf(ctx, w, t);
   drawPlayer(ctx, game.player, t, game);
   for (const p of game.particles) drawParticle(ctx, p);
+  // Burning flares glow above the ground, under the dark.
+  for (const f of game.flares) drawFlare(ctx, f, t);
 
   ctx.restore();
 
@@ -236,9 +238,10 @@ function drawCampfire(ctx, s, t) {
     ctx.fillText('COLD — needs ember + wood', s.x, s.y - 30);
     return;
   }
-  // Flame: three flickering tongues.
+  // Flame: three flickering tongues, grown ~30% so the fire reads even
+  // when the cover is shrunk to a contact sheet.
   const fl = Math.sin(t * 9 + s.x) * 3;
-  for (const [r, col, h] of [[16, PALETTE.fireEdge, 26], [11, PALETTE.fireMid, 20], [6, PALETTE.fireCore, 13]]) {
+  for (const [r, col, h] of [[21, PALETTE.fireEdge, 34], [14, PALETTE.fireMid, 26], [8, PALETTE.fireCore, 17]]) {
     ctx.fillStyle = col;
     ctx.beginPath();
     ctx.ellipse(s.x + fl * 0.3, s.y - h / 2, r * 0.7, h / 2 + Math.sin(t * 7 + r) * 2, 0, 0, Math.PI * 2);
@@ -264,6 +267,34 @@ function drawTorch(ctx, s, t) {
   ctx.beginPath();
   ctx.arc(s.x, s.y - 15, 3, 0, Math.PI * 2);
   ctx.fill();
+}
+
+// A burning ember flare: white-hot core, orange halo, sparks rising.
+function drawFlare(ctx, f, t) {
+  const life = Math.max(0, f.t / f.maxT);
+  const flick = 0.75 + 0.25 * Math.sin(t * 23 + f.x);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const glow = ctx.createRadialGradient(f.x, f.y - 6, 2, f.x, f.y - 6, 46 * flick);
+  glow.addColorStop(0, `rgba(255, 220, 140, ${0.85 * life})`);
+  glow.addColorStop(0.5, `rgba(255, 122, 30, ${0.45 * life})`);
+  glow.addColorStop(1, 'rgba(255, 122, 30, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(f.x, f.y - 6, 46 * flick, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = PALETTE.flareCore;
+  ctx.beginPath();
+  ctx.arc(f.x, f.y - 6, 6 + Math.sin(t * 17) * 1.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#8a5a20';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(f.x, f.y + 8);
+  ctx.lineTo(f.x, f.y - 4);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawWolf(ctx, w, t) {
@@ -400,16 +431,21 @@ function drawLighting(ctx, game, camera, day, t) {
   lightCanvas.height = VIEW_H;
   const lc = lightCanvas.getContext('2d');
   lc.clearRect(0, 0, VIEW_W, VIEW_H);
-  const alpha = Math.min(0.82, dark * 0.9 + (world.weather === 'rain' ? 0.08 : 0));
+  // Night floor lifted a little (0.82 -> 0.74) so trees and Wren stay
+  // readable when the cover is shrunk to a contact sheet.
+  const alpha = Math.min(0.74, dark * 0.9 + (world.weather === 'rain' ? 0.08 : 0));
   lc.fillStyle = `rgba(8, 10, 28, ${alpha})`;
   lc.fillRect(0, 0, VIEW_W, VIEW_H);
   lc.globalCompositeOperation = 'destination-out';
   const holes = [];
   for (const s of world.structures) {
-    if (s.kind === 'campfire' && s.lit) holes.push([s.x - off.x, s.y - off.y, 240 + Math.sin(t * 6 + s.x) * 12]);
-    if (s.kind === 'torch') holes.push([s.x - off.x, s.y - off.y, 130]);
+    if (s.kind === 'campfire' && s.lit) holes.push([s.x - off.x, s.y - off.y, CAMPFIRE_LIGHT_RADIUS + Math.sin(t * 6 + s.x) * 12]);
+    if (s.kind === 'torch') holes.push([s.x - off.x, s.y - off.y, TORCH_LIGHT_RADIUS]);
   }
   holes.push([player.x - off.x, player.y - off.y, (player.inv.torch || 0) > 0 ? 150 : 95]);
+  for (const f of game.flares) {
+    holes.push([f.x - off.x, f.y - off.y, 210 + Math.sin(t * 19 + f.x) * 10]);
+  }
   for (const w of game.wisps) holes.push([w.x - off.x, w.y - off.y, 26]);
   for (const [hx, hy, hr] of holes) {
     const grad = lc.createRadialGradient(hx, hy, 8, hx, hy, hr);
@@ -428,12 +464,12 @@ function drawLighting(ctx, game, camera, day, t) {
   ctx.globalCompositeOperation = 'lighter';
   for (const s of world.structures) {
     if (s.kind === 'campfire' && s.lit) {
-      const grad = ctx.createRadialGradient(s.x - off.x, s.y - off.y, 10, s.x - off.x, s.y - off.y, 150);
+      const grad = ctx.createRadialGradient(s.x - off.x, s.y - off.y, 10, s.x - off.x, s.y - off.y, 190);
       grad.addColorStop(0, 'rgba(255, 150, 50, 0.20)');
       grad.addColorStop(1, 'rgba(255, 150, 50, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.arc(s.x - off.x, s.y - off.y, 150, 0, Math.PI * 2);
+      ctx.arc(s.x - off.x, s.y - off.y, 190, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -604,7 +640,7 @@ function drawCraftMenu(ctx, game) {
   ctx.fillStyle = PALETTE.hudAccent;
   ctx.font = 'bold 15px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('CRAFT  (Q to close · 1-6 to build)', x + 16, y + 24);
+  ctx.fillText('CRAFT  (Q to close · 1-6 to build · G flare: 1 ember)', x + 16, y + 24);
   ids.forEach((id, i) => {
     const r = RECIPES[id];
     const ry = y + 34 + i * 46;
@@ -639,7 +675,7 @@ function drawHint(ctx, game, input) {
     const names = { tree: 'Pine tree — click to chop', emberwood: 'Emberwood — click to chop', rock: 'Flint rock — click to mine', bush: 'Sunberry bush — click to pick', grass: 'Meadow grass — click to cut' };
     hint = names[best.kind] || '';
   } else if (Math.hypot(player.x - wx, player.y - wy) < 60) {
-    hint = 'WASD move · Click gather / attack · E eat · F stoke fire · Q craft';
+    hint = 'WASD move · Click gather / attack · E eat · F stoke fire · G flare · Q craft';
   }
   if (!hint) return;
   ctx.fillStyle = 'rgba(24, 18, 12, 0.8)';
@@ -676,12 +712,13 @@ export function drawTitle(ctx, t) {
   const lines = [
     'WASD / arrows — move    ·    Mouse — gather, chop, attack',
     'E — eat a sunberry    ·    F — stoke the campfire    ·    4 — bandage',
+    'G — throw an ember flare (1 ember): wolves scatter for 6 seconds',
     'Q — craft: campfire, torch, spear, palisade, roast berries',
     'Wolves fear campfire light. Rain burns your fire faster.',
     'Cooked berries feed you more. A warm fire slows your hunger.',
     'Survive 5 nights. The Vale keeps what it takes.',
   ];
-  lines.forEach((l, i) => ctx.fillText(l, VIEW_W / 2, 360 + i * 32));
+  lines.forEach((l, i) => ctx.fillText(l, VIEW_W / 2, 352 + i * 30));
   ctx.fillStyle = '#ffb347';
   ctx.font = 'bold 24px sans-serif';
   ctx.fillText('— Click to begin —', VIEW_W / 2, 600);

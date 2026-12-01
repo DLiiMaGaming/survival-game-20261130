@@ -38,11 +38,15 @@ function placeWolves(game, spots) {
 
 // Shot 1 (cover): deep night at a defended camp — campfire lit, palisade,
 // torch, wolves circling the firelight, full inventory, spear in hand.
+// Wren stands one step from the fire, so the character, the flame and a
+// wolf all sit in the middle third of the shrunk cover.
 export function shotNight(game) {
   const { world, player } = game;
   setTime(world, 0.86);
   world.weather = 'clear';
   buildCamp(game, 1280, 880, true);
+  player.x = 1330;
+  player.y = 905;
   stockInv(player, { wood: 9, stone: 6, berry: 7, fiber: 5, ember: 3, spear: 1, torch: 1 });
   player.health = 86;
   player.hunger = 64;
@@ -56,7 +60,9 @@ export function shotNight(game) {
 }
 
 // Shot 2: bright midday gathering — Wren chopping an emberwood tree beside
-// a berry bush, sun high, inventory filling up.
+// a berry bush, sun high, inventory filling up. A campfire and a palisade
+// already stand at the frame edge and a wolf waits at the treeline, so the
+// day shot shows gathering AND building AND the threat, like every other.
 export function shotDay(game) {
   const { world, player } = game;
   setTime(world, 0.2);
@@ -70,6 +76,12 @@ export function shotDay(game) {
   world.nodes.push({ kind: 'emberwood', x: 1345, y: 830, hp: 4, maxHp: 4, sway: 0.4 });
   world.nodes.push({ kind: 'bush', x: 1200, y: 960, hp: 4, maxHp: 4, sway: 1.1 });
   world.nodes.push({ kind: 'tree', x: 1450, y: 960, hp: 4, maxHp: 4, sway: 2.0 });
+  // Proof of building: a lit campfire and a palisade at the frame edge.
+  const fire = addStructure(world, 'campfire', 1640, 1020);
+  fire.fuel = 80;
+  addStructure(world, 'wall', 1620, 700);
+  // And the threat: one wolf at the treeline, watching.
+  placeWolves(game, [[1760, 640]]);
   game.camera.x = 1280;
   game.camera.y = 880;
 }

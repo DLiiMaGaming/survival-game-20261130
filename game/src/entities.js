@@ -1,6 +1,7 @@
 // entities.js — the living things: Wren the player, Gloomwolves, Emberwisps,
-// and the particles / floating texts that make hits and pickups read instantly.
-// Pure simulation: no canvas, no DOM, so Node can import and test it.
+// ember flares, and the particles / floating texts that make hits and
+// pickups read instantly. Pure simulation: no canvas, no DOM, so Node can
+// import and test it.
 import {
   WORLD_W,
   WORLD_H,
@@ -20,6 +21,12 @@ import {
   SPEAR_DAMAGE,
   SPEAR_RANGE,
   SPEAR_SWING_S,
+  SPEAR_LUNGE_PX,
+  HIT_STOP_S,
+  BITE_KNOCKBACK_PX,
+  FLARE_EMBER_COST,
+  FLARE_DURATION_S,
+  FLARE_RADIUS,
   CAMPFIRE_WARM_RADIUS,
 } from './config.js';
 import { clamp, dist, range } from './random.js';
@@ -44,6 +51,7 @@ export function makePlayer(x, y) {
     moving: false,
     swingT: 0, // spear swing timer
     swingAngle: 0,
+    hitStopT: 0, // freeze timer after a spear hit lands
     hurtT: 0, // damage flash timer
     warm: false,
     dead: false,
@@ -69,6 +77,11 @@ export function makeWolf(x, y) {
 
 export function makeWisp(x, y) {
   return { x, y, phase: Math.random() * Math.PI * 2, speed: 12 + Math.random() * 14 };
+}
+
+// A burning ember flare: a point of light that wolves will not approach.
+export function makeFlare(x, y) {
+  return { x, y, t: FLARE_DURATION_S, maxT: FLARE_DURATION_S };
 }
 
 export function makeParticles() {
@@ -113,6 +126,27 @@ export function stepParticles(particles, dt) {
       p.y -= 34 * dt;
     }
   }
+}
+
+// Shove the player away from a point (a wolf bite), unless a wall or pond
+// is in the way. Returns the distance actually moved.
+export function knockPlayer(world, player, fromX, fromY, amount) {
+  const ox = player.x;
+  const oy = player.y;
+  const d = dist(player.x, player.y, fromX, fromY) || 1;
+  const nx = (player.x - fromX) / d;
+  const ny = (player.y - fromY) / d;
+  const tx = player.x + nx * amount;
+  const ty = player.y + ny * amount;
+  const px = clampToWorld(tx, player.y).x;
+  if (!inPond(world, px, player.y) && !blockedByWall(world, px, player.y, PLAYER_RADIUS)) {
+    player.x = px;
+  }
+  const py = clampToWorld(player.x, ty).y;
+  if (!inPond(world, player.x, py) && !blockedByWall(world, player.x, py, PLAYER_RADIUS)) {
+    player.y = py;
+  }
+  return Math.hypot(player.x - ox, player.y - oy);
 }
 
 // Move the player by a normalized direction; handles ponds and walls.
@@ -196,7 +230,42 @@ export function useBandage(player, particles) {
   return true;
 }
 
-// Spear swing: damages the first wolf inside range and arc.
+// Throw an ember flare at (fx, fy): costs one ember shard, burns for
+// FLARE_DURATION_S, and every wolf inside FLARE_RADIUS flees for as long.
+// Returns {ok, message, scared} — scared is how many wolves turned tail.
+export function throwFlare(world, player, wolves, flares, fx, fy, particles) {
+  void world;
+  if (player.dead) return { ok: false, message: '', scared: 0 };
+  if ((player.inv.ember || 0) < FLARE_EMBER_COST) {
+    return { ok: false, message: 'Need an ember shard to throw a flare.', scared: 0 };
+  }
+  player.inv.ember -= FLARE_EMBER_COST;
+  flares.push(makeFlare(fx, fy));
+  let scared = 0;
+  for (const w of wolves) {
+    if (dist(w.x, w.y, fx, fy) > FLARE_RADIUS) continue;
+    w.state = 'flee';
+    w.fleeT = Math.max(w.fleeT, FLARE_DURATION_S);
+    scared++;
+  }
+  if (particles) {
+    spawnBurst(particles, fx, fy - 6, '#ff7a1e', 16, 160);
+    spawnFloatText(particles, fx, fy - 30, scared > 0 ? 'Flare! Wolves scatter!' : 'Flare lit', '#ffb347');
+  }
+  return { ok: true, message: scared > 0 ? 'Flare! The wolves scatter!' : 'Flare lit.', scared };
+}
+
+// Burn flares down; a spent flare leaves the game.
+export function stepFlares(flares, dt) {
+  for (let i = flares.length - 1; i >= 0; i--) {
+    flares[i].t -= dt;
+    if (flares[i].t <= 0) flares.splice(i, 1);
+  }
+}
+
+// Spear swing: Wren steps into the swing (lunge), damages the first wolf
+// inside range and arc, and the hit freezes everything for a beat
+// (hit-stop) so the strike reads. Returns true when a wolf was hit.
 export function spearSwing(world, player, wolves, aimX, aimY, particles) {
   if (player.swingT > 0 || player.dead) return false;
   if ((player.inv.spear || 0) < 1) return false;
@@ -214,11 +283,23 @@ export function spearSwing(world, player, wolves, aimX, aimY, particles) {
       break;
     }
   }
+  // The lunge: a step toward the swing, walls and ponds respected.
+  const lx = Math.cos(player.swingAngle);
+  const ly = Math.sin(player.swingAngle);
+  const tx = clampToWorld(player.x + lx * SPEAR_LUNGE_PX, player.y).x;
+  if (!inPond(world, tx, player.y) && !blockedByWall(world, tx, player.y, PLAYER_RADIUS)) {
+    player.x = tx;
+  }
+  const ty = clampToWorld(player.x, player.y + ly * SPEAR_LUNGE_PX).y;
+  if (!inPond(world, player.x, ty) && !blockedByWall(world, player.x, ty, PLAYER_RADIUS)) {
+    player.y = ty;
+  }
   if (hit) {
     hit.hp -= SPEAR_DAMAGE;
     hit.flashT = 0.2;
     hit.fleeT = 1.4; // a solid hit sends the wolf running
     hit.state = 'flee';
+    player.hitStopT = HIT_STOP_S;
     if (particles) {
       spawnBurst(particles, hit.x, hit.y - 8, '#ff8a2a', 12, 140);
       spawnFloatText(particles, hit.x, hit.y - 30, '-' + SPEAR_DAMAGE, '#ff8a2a');
@@ -228,8 +309,8 @@ export function spearSwing(world, player, wolves, aimX, aimY, particles) {
   return false;
 }
 
-// Wolf AI: stalk the player, keep out of campfire light, flee after a hit,
-// bite when close. Returns the number of bites landed this step.
+// Wolf AI: stalk the player, keep out of campfire light, flee after a hit
+// or a flare, bite when close. Returns the number of bites landed this step.
 export function stepWolves(world, player, wolves, particles, dt) {
   let bites = 0;
   const night = isNight(world);
@@ -275,6 +356,7 @@ export function stepWolves(world, player, wolves, particles, dt) {
     if (!player.dead && dPlayer < 34 && w.attackT <= 0 && w.state !== 'flee') {
       w.attackT = WOLF_ATTACK_COOLDOWN_S;
       hurtPlayer(player, WOLF_DAMAGE, particles);
+      knockPlayer(world, player, w.x, w.y, BITE_KNOCKBACK_PX);
       bites++;
     }
   }

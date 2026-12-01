@@ -26,12 +26,22 @@ export const WOLF_FEAR_RADIUS = 190; // wolves keep out of campfire light
 export const SPEAR_DAMAGE = 15;
 export const SPEAR_RANGE = 64;
 export const SPEAR_SWING_S = 0.32;
+export const SPEAR_LUNGE_PX = 60; // Wren steps into the swing
+export const HIT_STOP_S = 0.09; // freeze on a spear hit, so it lands
+export const BITE_KNOCKBACK_PX = 48; // Wren is shoved when bitten
 export const GATHER_RANGE = 78;
 export const GATHER_TIME_S = 0.55;
 
+// An ember flare (G) costs one ember shard, burns 6 s, and scares every
+// wolf inside its radius off — ember for safety, or ember for relight.
+export const FLARE_EMBER_COST = 1;
+export const FLARE_DURATION_S = 6;
+export const FLARE_RADIUS = 280;
+export const FLARE_THROW_RANGE = 220; // how far Wren can throw one
+
 export const CAMPFIRE_FUEL_MAX = 100;
 export const CAMPFIRE_FUEL_BURN_PER_S = 0.45;
-export const CAMPFIRE_LIGHT_RADIUS = 240;
+export const CAMPFIRE_LIGHT_RADIUS = 300;
 export const CAMPFIRE_WARM_RADIUS = 150;
 export const TORCH_LIGHT_RADIUS = 130;
 
@@ -115,6 +125,8 @@ export const PALETTE = {
   fireCore: '#ffd23c',
   fireMid: '#ff8a2a',
   fireEdge: '#e2481f',
+  flareCore: '#fff3c4',
+  flareGlow: '#ff7a1e',
   hudBg: 'rgba(24, 18, 12, 0.78)',
   hudText: '#f5e6c8',
   hudAccent: '#ffb347',

@@ -7,6 +7,7 @@ import {
   DAY_LENGTH_S,
   GATHER_RANGE,
   GATHER_TIME_S,
+  FLARE_THROW_RANGE,
   WOLF_HP,
 } from './config.js';
 import { makeWorld, advanceWorld, nearestNode, gatherHit, clockLabel, isNight, nearestCampfire } from './world.js';
@@ -23,6 +24,8 @@ import {
   hurtPlayer,
   eatBerry,
   useBandage,
+  throwFlare,
+  stepFlares,
   spearSwing,
   stepWolves,
   spawnWolves,
@@ -44,6 +47,7 @@ export function makeGame(seed) {
     player,
     wolves: [],
     wisps: [],
+    flares: [], // burning ember flares, thrown with G
     particles: makeParticles(),
     camera: makeCamera(),
     input: makeInput(),
@@ -56,7 +60,7 @@ export function makeGame(seed) {
     gatherT: 0,
     gatherNode: null,
     spawnAcc: { t: 0 },
-    stats: { gathered: 0, crafted: 0, wolvesRepelled: 0, bites: 0 },
+    stats: { gathered: 0, crafted: 0, wolvesRepelled: 0, bites: 0, flaresThrown: 0 },
     wasNight: false,
     shotMode: 0,
   };
@@ -85,6 +89,14 @@ export function stepGame(game, dt) {
   game.t += dt;
   if (game.state !== 'play') return;
   const { world, player, input } = game;
+
+  // Hit-stop: after a spear hit lands, the world holds its breath for a
+  // beat so the strike reads before anything moves again.
+  if (player.hitStopT > 0) {
+    player.hitStopT -= dt;
+    stepParticles(game.particles, dt);
+    return;
+  }
 
   advanceWorld(world, dt);
   const night = isNight(world);
@@ -186,6 +198,7 @@ export function stepGame(game, dt) {
     sfx.hurt();
     showToast(game, 'A Gloomwolf bit you! Get to the firelight!');
   }
+  stepFlares(game.flares, dt);
   stepWisps(game.wisps, dt, game.t);
   stepParticles(game.particles, dt);
   if (game.toastT > 0) game.toastT -= dt;
@@ -216,6 +229,25 @@ function handleHotkeys(game) {
       if (r2.ok) sfx.fire();
       else sfx.fail();
     }
+  }
+  // G — throw an ember flare toward the cursor: 1 ember shard, wolves
+  // inside its light scatter for 6 s. Ember for safety, or ember to relight.
+  if (pressed('KeyG')) {
+    const off = cameraOffset(game.camera);
+    const wx = input.mouseX + off.x;
+    const wy = input.mouseY + off.y;
+    const dx = wx - player.x;
+    const dy = wy - player.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const reach = Math.min(d, FLARE_THROW_RANGE);
+    const fx = player.x + (dx / d) * reach;
+    const fy = player.y + (dy / d) * reach;
+    const r = throwFlare(world, player, game.wolves, game.flares, fx, fy, game.particles);
+    showToast(game, r.message);
+    if (r.ok) {
+      game.stats.flaresThrown += 1;
+      sfx.fire();
+    } else sfx.fail();
   }
   if (pressed('Digit4')) {
     if (!useBandage(player, game.particles)) {

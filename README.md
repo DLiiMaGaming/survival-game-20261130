@@ -23,6 +23,9 @@ and play with mouse and keyboard:
 - **Survive the night** — when the sun sets, Gloomwolves wake and hunt.
   They circle campfire light but never walk into it. A torch buys a little
   distance; a spear (click to strike) drives them off.
+- **Flare (G)** — throw an ember flare (1 ember shard) to scatter nearby
+  wolves for 6 seconds. The same ember could relight a cold campfire —
+  spend it on safety, or save it for the fire.
 - **Craft (Q)** — campfire (wood + stone), torch, spear, palisade wall,
   roast berries by a lit fire (+34 hunger instead of +14), fiber bandage.
 - **Feed the fire (F)** — a campfire burns wood as fuel. A cold fire can be
@@ -37,7 +40,7 @@ Win by surviving 5 nights. Lose when your health reaches zero.
 - `game/src/config.js` — tuning, palette, recipes
 - `game/src/random.js` — seeded RNG
 - `game/src/world.js` — terrain, nodes, day-night clock, weather, fire
-- `game/src/entities.js` — player, Gloomwolves, Emberwisps, particles
+- `game/src/entities.js` — player, Gloomwolves, Emberwisps, flares, particles
 - `game/src/crafting.js` — inventory, recipes, building
 - `game/src/input.js` — keyboard, mouse, camera
 - `game/src/render.js` — world, lighting, weather, HUD
@@ -49,6 +52,6 @@ Win by surviving 5 nights. Lose when your health reaches zero.
 ## Screenshots
 
 `1-night.jpg` — deep night at a defended camp (cover) ·
-`2-day.jpg` — midday gathering ·
+`2-day.jpg` — midday gathering, campfire and palisade built, wolf at the treeline ·
 `3-craft.jpg` — dusk, craft menu open ·
 `4-storm.jpg` — rainy night, low hunger, wolves close.

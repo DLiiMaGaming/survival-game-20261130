@@ -2,7 +2,11 @@
 // Copies game/ and screenshots/ from this repository into /output and
 // writes /output/dossier.json with buildDossier from vendor/makefun-game.ts.
 // Node 22 standard library only; runs twice and writes identical bytes.
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+//
+// /output is a mount point the grader owns: NEVER remove, rename or chmod
+// the directory itself — the program runs as a user that cannot do that,
+// and trying exits 1. It starts empty; only clear the entries inside it.
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
@@ -10,8 +14,11 @@ import { buildDossier } from './vendor/makefun-game.ts';
 const repoRoot = dirname(fileURLToPath(import.meta.url));
 const outDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
 
-rmSync(outDir, { recursive: true, force: true });
+// Clear the CONTENTS of /output without touching the directory itself.
 mkdirSync(outDir, { recursive: true });
+for (const entry of readdirSync(outDir)) {
+  rmSync(join(outDir, entry), { recursive: true, force: true });
+}
 
 const gameSrc = join(repoRoot, 'game');
 const shotsSrc = join(repoRoot, 'screenshots');
@@ -20,6 +27,23 @@ if (!existsSync(shotsSrc)) throw new Error('main.ts: screenshots/ is missing fro
 
 cpSync(gameSrc, join(outDir, 'game'), { recursive: true });
 cpSync(shotsSrc, join(outDir, 'screenshots'), { recursive: true });
+
+// Files copied out of the read-only repo keep mode 0444. Make the copies
+// writable, so a second run of this program can clear them again —
+// otherwise the next run dies removing its own read-only output.
+function makeWritable(dir) {
+  chmodSync(dir, 0o755);
+  for (const entry of readdirSync(dir)) {
+    const p = join(dir, entry);
+    if (statSync(p).isDirectory()) {
+      makeWritable(p);
+    } else {
+      chmodSync(p, 0o644);
+    }
+  }
+}
+makeWritable(join(outDir, 'game'));
+makeWritable(join(outDir, 'screenshots'));
 
 const dossier = buildDossier(outDir, {
   text_max_bytes: 163840,
